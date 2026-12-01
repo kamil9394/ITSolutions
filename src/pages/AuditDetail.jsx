@@ -93,7 +93,7 @@ export default function AuditDetail() {
     <div className="page">
       <Link to="/audits" className="back"><ArrowLeft size={16} /> Audits</Link>
       <PageHeader title={audit.name}
-        subtitle={`${[audit.company_code || 'DSV (AS + CL)', audit.location_name, audit.category_name].filter(Boolean).join(' · ')} · started ${fmtDateTime(audit.started_at)}`}>
+        subtitle={`${[audit.company_code || 'DSV (all)', audit.location_name, audit.category_name].filter(Boolean).join(' · ')} · started ${fmtDateTime(audit.started_at)}`}>
         <Badge kind="audit" value={audit.status} />
         <button className="btn btn-ghost" onClick={() => exportIt('xlsx')}><Download size={16} /> Excel</button>
         <button className="btn btn-ghost" onClick={() => exportIt('pdf')}><Download size={16} /> PDF</button>

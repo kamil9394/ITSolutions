@@ -10,7 +10,7 @@ export function LookupsProvider({ children }) {
 
   const reload = useCallback(async () => {
     const [companies, categories, locations] = await Promise.all([
-      unwrap(supabase.from('companies').select('*').order('code', { ascending: false })),
+      unwrap(supabase.from('companies').select('*').order('code')),
       unwrap(supabase.from('categories').select('*').order('name')),
       unwrap(supabase.from('locations').select('*').order('name')),
     ]);

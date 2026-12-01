@@ -276,7 +276,7 @@ export const REPORTS = [
   {
     id: 'company',
     label: 'Company Stock',
-    description: 'Separate inventory report for AS and CL',
+    description: 'Separate inventory report for each company (AS, CL, Shared)',
     filters: ['company', 'category', 'location'],
     async load(f, lookups) {
       const assets = await fetchAll(assetsQ({ company: f.company, category: f.category, location: f.location }, null));

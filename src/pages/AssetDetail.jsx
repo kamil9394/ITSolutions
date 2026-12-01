@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { PageHeader } from '../components/Layout';
 import Badge from '../components/Badge';
@@ -15,6 +15,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../lib/format';
 export default function AssetDetail() {
   const { id } = useParams();
   const { isAdmin } = useAuth();
+  const navigate = useNavigate();
   const [action, setAction] = useState(null);
 
   const { data, loading, error, reload } = useAsync(async () => {
@@ -51,7 +52,7 @@ export default function AssetDetail() {
       <Link to="/assets" className="back"><ArrowLeft size={16} /> Assets</Link>
       <PageHeader title={a.asset_tag} subtitle={[a.category_name, a.brand, a.model].filter(Boolean).join(' · ')}>
         {isAdmin && assetActions(a).map((x) => (
-          <button key={x.type} className={`btn ${x.type === 'assign' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setAction({ type: x.type, asset: a })}>
+          <button key={x.type} className={`btn ${x.type === 'assign' ? 'btn-primary' : x.type === 'delete' ? 'btn-ghost danger-text' : 'btn-ghost'}`} onClick={() => setAction({ type: x.type, asset: a })}>
             {x.label}
           </button>
         ))}
@@ -103,7 +104,7 @@ export default function AssetDetail() {
         </div>
       </div>
 
-      <AssetActionModal action={action} onClose={() => setAction(null)} onDone={reload} />
+      <AssetActionModal action={action} onClose={() => setAction(null)} onDone={() => (action?.type === 'delete' ? navigate('/assets') : reload())} />
     </div>
   );
 }

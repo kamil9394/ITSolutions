@@ -84,7 +84,7 @@ export default function Dashboard() {
 
   return (
     <div className="page">
-      <PageHeader title="Dashboard" subtitle={`${company || 'DSV · AS + CL'} · live stock overview`} />
+      <PageHeader title="Dashboard" subtitle={`${company || 'DSV · all companies'} · live stock overview`} />
 
       <div className="kpis">
         <Kpi icon={Package} label="Total assets" value={active} sub={`${by.retired} retired`} to="/assets" />

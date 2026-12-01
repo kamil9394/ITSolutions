@@ -138,12 +138,13 @@ export function downloadStockTemplate() {
       ['', 'Mouse', 'Logitech', '', ''],
     ],
     [
-      ['company', 'AS or CL. Blank uses the default company chosen on the upload page.'],
+      ['company', 'AS, CL or SHARED. Blank uses the default company chosen on the upload page (new items only).'],
       ['category', 'Name or code, e.g. Laptop / LAP. Blank becomes "Other". A new name creates that category.'],
       ['brand', 'Optional'],
       ['model', 'Optional'],
       ['serial_number', 'Optional. Must not repeat within the same category.'],
-      ['', 'Every row is added to stock as available. Asset IDs are generated automatically. Assign items separately with the assignment upload.'],
+      ['asset_tag (optional)', 'Fill in to update a specific existing asset. Otherwise an item with the same serial number is updated.'],
+      ['', 'Rows matching an existing asset (same asset ID or serial) update only the cells you filled in. Other rows are added to stock as available with an auto-generated asset ID. Assign items separately with the assignment upload.'],
     ]);
 }
 

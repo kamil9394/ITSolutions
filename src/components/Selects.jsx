@@ -1,7 +1,7 @@
 import { useLookups } from '../context/LookupsContext';
 import { STATUSES } from '../lib/constants';
 
-export function CompanySelect({ value, onChange, allLabel = 'DSV (AS + CL)', required, ...rest }) {
+export function CompanySelect({ value, onChange, allLabel = 'DSV (all)', required, ...rest }) {
   const { companies } = useLookups();
   return (
     <select value={value || ''} onChange={(e) => onChange(e.target.value)} required={required} {...rest}>

@@ -44,7 +44,7 @@ export default function Audits() {
           columns={[
             { key: 'name', label: 'Audit', render: (r) => <b>{r.name}</b> },
             { key: 'status', label: 'Status', render: (r) => <Badge kind="audit" value={r.status} /> },
-            { key: 'scope', label: 'Scope', get: (r) => [r.company_code || 'DSV (AS + CL)', r.location_name, r.category_name].filter(Boolean).join(' · ') },
+            { key: 'scope', label: 'Scope', get: (r) => [r.company_code || 'DSV (all)', r.location_name, r.category_name].filter(Boolean).join(' · ') },
             { key: 'progress', label: 'Progress', get: (r) => (r.total_items ? (r.total_items - r.pending_items) / r.total_items : 0),
               render: (r) => <Progress done={r.total_items - r.pending_items} total={r.total_items} /> },
             { key: 'verified_items', label: 'Verified', align: 'right' },

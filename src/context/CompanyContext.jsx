@@ -2,7 +2,7 @@ import { createContext, useContext, useState } from 'react';
 
 const CompanyCtx = createContext(['', () => {}]);
 
-/** DSV is the combined view; AS and CL are the individual company inventories. */
+/** DSV is the combined view; AS, CL and Shared are the individual company inventories. */
 export function CompanyProvider({ children }) {
   const [company, setCompanyState] = useState(() => {
     try {

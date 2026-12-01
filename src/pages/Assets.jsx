@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, Download } from 'lucide-react';
+import { Plus, Search, Download, Pencil, Trash2, X } from 'lucide-react';
 import { PageHeader } from '../components/Layout';
 import DataTable from '../components/DataTable';
 import Badge from '../components/Badge';
 import { CompanySelect, CategorySelect, LocationSelect, StatusSelect } from '../components/Selects';
-import { AssetFormModal, AssetActionModal, assetActions } from '../components/AssetModals';
+import { AssetFormModal, AssetActionModal, assetActions, BulkEditModal, DeleteAssetsModal } from '../components/AssetModals';
 import { useCompany } from '../context/CompanyContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -37,6 +37,9 @@ export default function Assets() {
   const [page, setPage] = useState(0);
   const [adding, setAdding] = useState(false);
   const [action, setAction] = useState(null);
+  const [selected, setSelected] = useState(() => new Map()); // id → asset row, kept across pages
+  const [bulk, setBulk] = useState(null); // 'edit' | 'delete'
+  const [selectingAll, setSelectingAll] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(term), 300);
@@ -59,6 +62,27 @@ export default function Assets() {
 
   useRealtime(['assets'], () => reload(true));
 
+  const pageRows = data?.rows || [];
+  const allOnPage = pageRows.length > 0 && pageRows.every((r) => selected.has(r.id));
+  const toggleRow = (r) => setSelected((m) => { const n = new Map(m); if (n.has(r.id)) n.delete(r.id); else n.set(r.id, r); return n; });
+  const togglePage = () => setSelected((m) => {
+    const n = new Map(m);
+    pageRows.forEach((r) => (allOnPage ? n.delete(r.id) : n.set(r.id, r)));
+    return n;
+  });
+  const selectAllMatching = async () => {
+    setSelectingAll(true);
+    try {
+      const rows = await fetchAll(() => searchFilter(applyAssetFilters(supabase.from('v_assets').select('*'), filters), debounced).order('asset_tag'));
+      setSelected(new Map(rows.map((r) => [r.id, r])));
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setSelectingAll(false);
+    }
+  };
+  const afterBulk = () => { setSelected(new Map()); reload(true); };
+
   const setStatus = (s) => {
     setF({ ...f, status: s });
     const p = new URLSearchParams(params);
@@ -70,7 +94,7 @@ export default function Assets() {
     try {
       const rows = await fetchAll(() => searchFilter(applyAssetFilters(supabase.from('v_assets').select('*'), filters), debounced).order('asset_tag'));
       exportXLSX('Assets', [{ title: 'Assets', columns: exportCols, rows }], {
-        filters: { Company: company || 'DSV (AS + CL)', Status: f.status && STATUSES[f.status].label, Search: debounced },
+        filters: { Company: company || 'DSV (all)', Status: f.status && STATUSES[f.status].label, Search: debounced },
       });
     } catch (e) {
       toast.error(e);
@@ -78,6 +102,11 @@ export default function Assets() {
   };
 
   const columns = [
+    ...(isAdmin ? [{
+      key: '_sel', sortable: false,
+      label: <input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={togglePage} />,
+      render: (r) => <input type="checkbox" aria-label={`Select ${r.asset_tag}`} checked={selected.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggleRow(r)} />,
+    }] : []),
     { key: 'asset_tag', label: 'Asset ID', render: (r) => <b>{r.asset_tag}</b> },
     { key: 'company_code', label: 'Co.' },
     { key: 'category_name', label: 'Category' },
@@ -120,11 +149,26 @@ export default function Assets() {
           <Search size={16} />
           <input placeholder="Search asset ID, serial, model, employee…" value={term} onChange={(e) => setTerm(e.target.value)} />
         </div>
-        <CompanySelect value={company} onChange={setCompany} allLabel="DSV (AS + CL)" />
+        <CompanySelect value={company} onChange={setCompany} allLabel="DSV (all)" />
         <CategorySelect value={f.category} onChange={(v) => setF({ ...f, category: v })} />
         <LocationSelect value={f.location} onChange={(v) => setF({ ...f, location: v })} />
         <StatusSelect value={f.status} onChange={setStatus} />
       </div>
+
+      {selected.size > 0 && (
+        <div className="bulk-bar">
+          <b>{selected.size} selected</b>
+          {selected.size < total && (
+            <button className="btn btn-xs btn-ghost" disabled={selectingAll} onClick={selectAllMatching}>
+              {selectingAll ? 'Selecting…' : `Select all ${total.toLocaleString()} matching`}
+            </button>
+          )}
+          <span className="spacer" />
+          <button className="btn btn-xs" onClick={() => setBulk('edit')}><Pencil size={14} /> Edit selected</button>
+          <button className="btn btn-xs btn-danger" onClick={() => setBulk('delete')}><Trash2 size={14} /> Delete</button>
+          <button className="icon-btn" title="Clear selection" aria-label="Clear selection" onClick={() => setSelected(new Map())}><X size={16} /></button>
+        </div>
+      )}
 
       <div className="card flush">
         <DataTable columns={columns} rows={data?.rows} loading={loading} onRowClick={(r) => navigate(`/assets/${r.id}`)} />
@@ -137,6 +181,8 @@ export default function Assets() {
 
       {adding && <AssetFormModal onClose={() => setAdding(false)} onDone={reload} defaultCompany={company} />}
       <AssetActionModal action={action} onClose={() => setAction(null)} onDone={reload} />
+      {bulk === 'edit' && <BulkEditModal assets={[...selected.values()]} onClose={() => setBulk(null)} onDone={afterBulk} />}
+      {bulk === 'delete' && <DeleteAssetsModal assets={[...selected.values()]} onClose={() => setBulk(null)} onDone={afterBulk} />}
     </div>
   );
 }

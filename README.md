@@ -7,6 +7,8 @@ IT asset and stock management for two independent company inventories (**AS** an
 | Area | What it does |
 |---|---|
 | **Assets** | Laptops, docking stations, monitors, headsets, bags, mice, keyboards (categories are editable). Unique asset ID per item, auto-generated like `AS-LAP-00001` if left blank. Serial numbers are **required** only for categories flagged "serial required" (laptop, dock, monitor by default) and **optional** for accessories. Serials are unique per category. |
+| **Bulk edit & delete** | Tick assets on the Assets page (or select all matching the filters) to change company, category, location, brand, model, supplier, dates, cost or notes in one go, or to delete them. When the category or company changes, auto-generated asset IDs are renumbered (e.g. `AS-LAP-00001` → `AS-MON-00004`); custom IDs are kept. |
+| **Users & employees** | Settings → Users: add users with a password, edit names, change roles, set passwords, delete users. Employees can be added, edited and deleted (after returning their assets). |
 | **Two company stocks** | Every asset belongs to AS or CL. The DSV scope shows combined stock; AS and CL scopes show each company separately. Transfers between companies are tracked. |
 | **Assignment** | Admin enters an employee **email** (name/department optional). The employee record is created automatically. The asset leaves available stock immediately. The *Assign assets* page lets you hand out a whole kit (laptop + dock + mouse…) in one go. |
 | **Stock states** | available · assigned · in repair · damaged · lost · retired. Returns record condition (good → available, damaged, needs repair). |
@@ -48,11 +50,11 @@ update public.profiles set role = 'admin' where email = 'someone@dsv.com';
 
 Stock and assignment are uploaded separately, from the two tabs on **Bulk upload**. Each tab has its own template.
 
-**Add stock** — every row goes into stock as available. Any cell may be blank.
+**Add stock** — any cell may be blank. A row that matches an existing asset (same `asset_tag`, or same serial number) updates that asset with the cells you filled in; choose *Skip them* to leave existing items untouched. Other rows go into stock as available. Every cell in the preview can be edited before uploading.
 
 | Column | Notes |
 |---|---|
-| `company` | `AS` or `CL`. Blank uses the default company chosen on the page |
+| `company` | `AS`, `CL` or `SHARED`. Blank uses the default company chosen on the page (new items only) |
 | `category` | Name or code (Laptop/LAP, Monitor/MON…). Blank becomes "Other"; a new name creates that category |
 | `brand`, `model` | Optional |
 | `serial_number` | Optional, for every category. Must not repeat within a category |
@@ -65,7 +67,7 @@ Stock and assignment are uploaded separately, from the two tabs on **Bulk upload
 | `employee_name`, `department` | Optional |
 | `asset_tag` **or** `serial_number` **or** `company` + `category` | Picks the item. With company + category, the oldest available item of that category is assigned |
 
-Run `supabase/migrations/20261129000000_stock_and_assign_uploads.sql` in the SQL editor to enable both uploads.
+Run `supabase/migrations/20261129000000_stock_and_assign_uploads.sql` and then `20261201000000_shared_crud_bulk_edit.sql` in the SQL editor.
 
 ## How stock is counted
 - **Available / assigned / in repair / damaged / lost / retired** = current status of each asset.

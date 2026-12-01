@@ -222,7 +222,7 @@ export function TransferModal({ asset, onClose, onDone }) {
     <Modal title={`Transfer ${asset.asset_tag}`} onClose={onClose}
       footer={<Footer onClose={onClose} busy={busy} label="Transfer" form="transfer-form" />}>
       <form id="transfer-form" className="grid-form one" onSubmit={submit}>
-        <p className="muted small">Moves the asset between AS and CL stock and/or locations. Asset ID stays the same.</p>
+        <p className="muted small">Moves the asset to another company (AS, CL, Shared) and/or location. An auto-generated asset ID is renumbered for the new company.</p>
         <Field label="To company"><CompanySelect value={f.company} onChange={(v) => setF({ ...f, company: v })} required /></Field>
         <Field label="To location"><LocationSelect value={f.location} onChange={(v) => setF({ ...f, location: v })} allLabel="— None —" /></Field>
         <Field label="Notes"><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
@@ -271,6 +271,7 @@ export function AssetActionModal({ action, onClose, onDone }) {
     case 'transfer': return <TransferModal {...props} />;
     case 'status': return <StatusModal {...props} />;
     case 'edit': return <AssetFormModal {...props} />;
+    case 'delete': return <DeleteAssetsModal assets={[action.asset]} onClose={onClose} onDone={onDone} />;
     default: return null;
   }
 }
@@ -282,5 +283,112 @@ export function assetActions(asset) {
   if (!['assigned', 'lost', 'retired'].includes(asset.status)) a.push({ type: 'transfer', label: 'Transfer' });
   a.push({ type: 'status', label: 'Status' });
   a.push({ type: 'edit', label: 'Edit' });
+  if (asset.status !== 'assigned') a.push({ type: 'delete', label: 'Delete' });
   return a;
+}
+
+const BULK_FIELDS = [
+  { key: 'company_code', label: 'Company', type: 'company' },
+  { key: 'category_id', label: 'Category', type: 'category', hint: 'Auto-generated asset IDs are renumbered for the new category' },
+  { key: 'location_id', label: 'Location', type: 'location' },
+  { key: 'brand', label: 'Brand' },
+  { key: 'model', label: 'Model' },
+  { key: 'supplier', label: 'Supplier' },
+  { key: 'purchase_date', label: 'Purchase date', type: 'date' },
+  { key: 'purchase_cost', label: 'Purchase cost', type: 'number' },
+  { key: 'warranty_end', label: 'Warranty end', type: 'date' },
+  { key: 'notes', label: 'Notes', type: 'textarea' },
+];
+
+/** Edit the common fields of several assets at once. Only ticked fields are changed. */
+export function BulkEditModal({ assets, onClose, onDone }) {
+  const toast = useToast();
+  const [on, setOn] = useState({});
+  const [val, setVal] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState(null);
+  const tick = (k, v) => setOn((s) => ({ ...s, [k]: v }));
+  const set = (k) => (v) => { setVal((s) => ({ ...s, [k]: v?.target ? v.target.value : v })); tick(k, true); };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const changes = Object.fromEntries(BULK_FIELDS.filter((f) => on[f.key]).map((f) => [f.key, val[f.key] ?? '']));
+    if (!Object.keys(changes).length) return toast.error('Tick at least one field to change');
+    if ('company_code' in changes && !changes.company_code) return toast.error('Choose a company');
+    if ('category_id' in changes && !changes.category_id) return toast.error('Choose a category');
+    setBusy(true);
+    try {
+      const res = await rpc('bulk_update_assets', { p_ids: assets.map((a) => a.id), p_changes: changes });
+      const ok = res.filter((r) => r.ok).length;
+      toast[ok === res.length ? 'success' : 'info'](`${ok} of ${res.length} assets updated`);
+      onDone?.();
+      if (ok === res.length && !res.some((r) => r.old_tag !== r.asset_tag)) onClose();
+      else setResults(res);
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const input = (f) => {
+    const v = val[f.key] ?? '';
+    switch (f.type) {
+      case 'company': return <CompanySelect value={v} onChange={set(f.key)} required={false} allLabel="Select company…" />;
+      case 'category': return <CategorySelect value={v} onChange={set(f.key)} allLabel="Select category…" />;
+      case 'location': return <LocationSelect value={v} onChange={set(f.key)} allLabel="— None —" />;
+      case 'textarea': return <textarea rows={2} value={v} onChange={set(f.key)} placeholder="Blank clears it" />;
+      default: return <input type={f.type || 'text'} step={f.type === 'number' ? '0.01' : undefined} value={v} onChange={set(f.key)} placeholder="Blank clears it" />;
+    }
+  };
+
+  if (results) {
+    const changed = results.filter((r) => r.ok && r.old_tag !== r.asset_tag);
+    const failed = results.filter((r) => !r.ok);
+    return (
+      <Modal title="Bulk edit result" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
+        <p><b className="ok-text">{results.length - failed.length}</b> updated · <b className="err-text">{failed.length}</b> failed</p>
+        {changed.length > 0 && (<><h4>New asset IDs</h4><ul className="small">{changed.map((r) => <li key={r.id}>{r.old_tag} → <b>{r.asset_tag}</b></li>)}</ul></>)}
+        {failed.length > 0 && (<><h4>Not updated</h4><ul className="small err-text">{failed.map((r) => <li key={r.id}>{r.old_tag}: {r.error}</li>)}</ul></>)}
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title={`Edit ${assets.length} asset${assets.length === 1 ? '' : 's'}`} onClose={onClose} wide
+      footer={<Footer onClose={onClose} busy={busy} label={`Update ${assets.length} asset${assets.length === 1 ? '' : 's'}`} form="bulk-form" />}>
+      <form id="bulk-form" className="bulk-fields" onSubmit={submit}>
+        <p className="muted small">Tick the fields to change. Unticked fields keep each asset’s current value.</p>
+        {BULK_FIELDS.map((f) => (
+          <div key={f.key} className={`bulk-field ${on[f.key] ? 'on' : ''}`}>
+            <label className="check"><input type="checkbox" checked={Boolean(on[f.key])} onChange={(e) => tick(f.key, e.target.checked)} /> {f.label}</label>
+            <div>{input(f)}{f.hint && <span className="field-hint">{f.hint}</span>}</div>
+          </div>
+        ))}
+      </form>
+    </Modal>
+  );
+}
+
+/** Confirm and delete one or more assets. Assigned assets must be returned first. */
+export function DeleteAssetsModal({ assets, onClose, onDone }) {
+  const [busy, run] = useBusy();
+  const assigned = assets.filter((a) => a.status === 'assigned');
+  const submit = async (e) => {
+    e.preventDefault();
+    const n = await run(() => rpc('delete_assets', { p_ids: assets.map((a) => a.id) }),
+      assets.length === 1 ? `${assets[0].asset_tag} deleted` : `${assets.length} assets deleted`);
+    onDone?.(n);
+    onClose();
+  };
+  return (
+    <Modal title={`Delete ${assets.length} asset${assets.length === 1 ? '' : 's'}?`} onClose={onClose}
+      footer={<Footer onClose={onClose} busy={busy} label="Delete permanently" form="delete-form" danger />}>
+      <form id="delete-form" onSubmit={submit}>
+        <p>This permanently removes {assets.length === 1 ? <b>{assets[0].asset_tag}</b> : <><b>{assets.length}</b> assets</>} and {assets.length === 1 ? 'its' : 'their'} history. It cannot be undone.</p>
+        <p className="muted small">To keep the history, change the status to <b>Retired</b> instead.</p>
+        {assigned.length > 0 && <p className="callout error">Return these first: {assigned.map((a) => a.asset_tag).join(', ')}</p>}
+      </form>
+    </Modal>
+  );
 }

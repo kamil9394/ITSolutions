@@ -23,7 +23,7 @@ export default function Login() {
     <div className="login">
       <form className="login-card" onSubmit={submit}>
         <div className="brand dark"><Boxes size={26} /> <span>Asset Manager</span></div>
-        <p className="muted">IT asset & stock management for AS and CL, managed from DSV</p>
+        <p className="muted">IT asset & stock management for AS, CL and Shared, managed from DSV</p>
         {mode === 'up' && <input placeholder="Full name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}
         <input type="email" required placeholder="Email" autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <input type="password" required minLength={6} placeholder="Password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'}

@@ -31,8 +31,8 @@ export default function Layout() {
         <div className="brand"><Boxes size={22} /> <span>Asset Manager</span></div>
         <div className="company-switch" role="group" aria-label="Company scope">
           <button className={!company ? 'on' : ''} onClick={() => setCompany('')}>DSV</button>
-          {['AS', 'CL'].filter((code) => companies.some((c) => c.code === code)).map((code) => (
-            <button key={code} className={company === code ? 'on' : ''} onClick={() => setCompany(code)}>{code}</button>
+          {companies.map(({ code, name }) => (
+            <button key={code} className={company === code ? 'on' : ''} onClick={() => setCompany(code)}>{name}</button>
           ))}
         </div>
         <nav onClick={() => setOpen(false)}>

@@ -14,6 +14,7 @@ import { unwrap } from '../lib/data';
 import { REPORTS } from '../lib/reports';
 import { exportPDF } from '../lib/export';
 import { useLookups } from '../context/LookupsContext';
+import { useToast } from '../context/ToastContext';
 import { fmtDate, fmtDateTime } from '../lib/format';
 
 export default function EmployeeDetail() {
@@ -23,6 +24,7 @@ export default function EmployeeDetail() {
   const navigate = useNavigate();
   const [action, setAction] = useState(null);
   const [editing, setEditing] = useState(false);
+  const toast = useToast();
 
   const { data, loading, error, reload } = useAsync(async () => {
     const emp = await unwrap(supabase.from('employees').select('*').eq('id', id).single());
@@ -38,6 +40,18 @@ export default function EmployeeDetail() {
   if (loading && !data) return <div className="page"><p className="muted">Loading…</p></div>;
   const { emp, assets, history } = data;
 
+  const deleteEmployee = async () => {
+    if (assets.length) return toast.error(`Return the ${assets.length} asset(s) ${emp.email} holds before deleting them`);
+    if (!window.confirm(`Delete ${emp.email}? Their past history entries stay, without the employee link.`)) return;
+    try {
+      await unwrap(supabase.from('employees').delete().eq('id', emp.id));
+      toast.success('Employee deleted');
+      navigate('/employees');
+    } catch (e) {
+      toast.error(e.code === '23503' ? 'This employee still holds assets. Return them first.' : e);
+    }
+  };
+
   const printReport = async () => {
     const report = REPORTS.find((r) => r.id === 'employee');
     const sections = await report.load({ employee: emp.email }, lookups);
@@ -50,6 +64,7 @@ export default function EmployeeDetail() {
       <PageHeader title={emp.full_name || emp.email} subtitle={[emp.email, emp.department, emp.company_code].filter(Boolean).join(' · ')}>
         <button className="btn btn-ghost" onClick={printReport}><Download size={16} /> PDF</button>
         {isAdmin && <button className="btn btn-ghost" onClick={() => setEditing(true)}>Edit</button>}
+        {isAdmin && <button className="btn btn-ghost danger-text" onClick={deleteEmployee}>Delete</button>}
       </PageHeader>
 
       <div className="card flush">
