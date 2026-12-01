@@ -193,7 +193,7 @@ export default function Dashboard() {
               <li key={m.id} onClick={() => navigate(`/assets/${m.asset_id}`)}>
                 <Badge kind="movement" value={m.movement_type} />
                 <div className="activity-main">
-                  <b>{m.asset_tag}</b> <span className="muted">{m.category_name}</span>
+                  <b>{m.category_name}</b> {(m.brand || m.model) && <span className="muted">{[m.brand, m.model].filter(Boolean).join(' ')}</span>}
                   {m.employee_email && <span> · {m.employee_email}</span>}
                   {m.notes && <div className="muted small ellipsis">{m.notes}</div>}
                 </div>

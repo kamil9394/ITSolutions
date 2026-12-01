@@ -105,11 +105,10 @@ export default function Assets() {
     ...(isAdmin ? [{
       key: '_sel', sortable: false,
       label: <input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={togglePage} />,
-      render: (r) => <input type="checkbox" aria-label={`Select ${r.asset_tag}`} checked={selected.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggleRow(r)} />,
+      render: (r) => <input type="checkbox" aria-label={`Select ${[r.category_name, r.brand, r.model, r.serial_number].filter(Boolean).join(' ')}`} checked={selected.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggleRow(r)} />,
     }] : []),
-    { key: 'asset_tag', label: 'Asset ID', render: (r) => <b>{r.asset_tag}</b> },
+    { key: 'category_name', label: 'Category', render: (r) => <b>{r.category_name}</b> },
     { key: 'company_code', label: 'Co.' },
-    { key: 'category_name', label: 'Category' },
     { key: 'model', label: 'Brand / Model', get: (r) => [r.brand, r.model].filter(Boolean).join(' ') },
     { key: 'serial_number', label: 'Serial', render: (r) => r.serial_number || <span className="muted">—</span> },
     { key: 'status', label: 'Status', render: (r) => <Badge value={r.status} /> },
@@ -147,7 +146,7 @@ export default function Assets() {
       <div className="filters">
         <div className="search">
           <Search size={16} />
-          <input placeholder="Search asset ID, serial, model, employee…" value={term} onChange={(e) => setTerm(e.target.value)} />
+          <input placeholder="Search serial, brand, model, employee…" value={term} onChange={(e) => setTerm(e.target.value)} />
         </div>
         <CompanySelect value={company} onChange={setCompany} allLabel="DSV (all)" />
         <CategorySelect value={f.category} onChange={(v) => setF({ ...f, category: v })} />
