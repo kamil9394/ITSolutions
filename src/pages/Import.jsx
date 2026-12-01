@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { FileSpreadsheet, Upload, Download, CheckCircle2, XCircle, X } from 'lucide-react';
 import { PageHeader } from '../components/Layout';
 import DataTable from '../components/DataTable';
+import Modal from '../components/Modal';
 import { CompanySelect, Field } from '../components/Selects';
 import { useCompany } from '../context/CompanyContext';
 import { useLookups } from '../context/LookupsContext';
@@ -50,7 +51,7 @@ const MODES = {
       location: ['location', 'site', 'store'],
       notes: ['notes', 'note', 'comments', 'remarks'],
     },
-    editable: ['company', 'category', 'brand', 'model', 'serial_number', 'asset_tag'],
+    editable: ['category', 'company', 'brand', 'model', 'serial_number'],
     prepare(rows, { defaultCompany, companies, categories, existing, updateExisting }) {
       const seenTag = new Map();
       const seenSerial = new Map();
@@ -71,22 +72,28 @@ const MODES = {
           r._target = m.asset?.asset_tag || `row ${repeat}`;
           if (repeat) r._notes.push(`Same item as row ${repeat}${updateExisting ? '; this row updates it' : '; skipped'}`);
           const a = m.asset || {};
-          r._ph = { company: a.company_code, category: a.category_name, brand: a.brand, model: a.model, serial_number: a.serial_number, asset_tag: a.asset_tag };
+          r._ph = { company: a.company_code, category: a.category_name, brand: a.brand, model: a.model, serial_number: a.serial_number };
           const cat = r.category && findCategory(categories, r.category);
           if (updateExisting && r.category && !cat) r._notes.push(`New category “${r.category}” will be created`);
-          if (updateExisting && m.asset && cat && cat.name !== m.asset.category_name) r._notes.push(`Category ${m.asset.category_name} → ${cat.name}: asset ID will be renumbered`);
+          if (updateExisting && m.asset) {
+            const now = { category: cat?.name || r.category, company: r.company, brand: r.brand, model: r.model, serial_number: r.serial_number };
+            r._changes = Object.entries(now)
+              .filter(([k, v]) => v && lc(v) !== lc(r._ph[k]))
+              .map(([k, v]) => `${LABELS[k]}: ${r._ph[k] || '—'} → ${v}`);
+            r._notes.push(r._changes.length ? r._changes.join('; ') : 'No changes');
+          }
         } else {
           r._action = 'new';
-          r._ph = { company: `${defaultCompany} (default)`, category: 'Other', asset_tag: 'auto' };
+          r._ph = { company: `${defaultCompany} (default)`, category: 'Other' };
           if (r.category && !findCategory(categories, r.category)) r._notes.push(`New category “${r.category}” will be created`);
         }
         return r;
       });
     },
     summary: (r) => (r._action === 'new' ? <span className="tag new">New</span>
-      : r._action === 'update' ? <span className="tag update">Updates {r._target}</span>
-        : <span className="tag skip">Skip · {r._target}</span>),
-    button: (n) => `Upload ${n} row${n === 1 ? '' : 's'}`,
+      : r._action === 'update' ? <span className="tag update">Update existing</span>
+        : <span className="tag skip">Skip (exists)</span>),
+    button: (n) => `Review & import ${n} row${n === 1 ? '' : 's'}…`,
   },
 
   assign: {
@@ -126,7 +133,7 @@ const MODES = {
       });
     },
     summary: (r) => r._pick,
-    button: (n) => `Assign ${n} item${n === 1 ? '' : 's'}`,
+    button: (n) => `Review & assign ${n} item${n === 1 ? '' : 's'}…`,
   },
 };
 
@@ -149,6 +156,7 @@ export default function Import() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [results, setResults] = useState(null);
+  const [confirming, setConfirming] = useState(false);
   const cfg = MODES[mode];
 
   const reset = () => { setRaw([]); setResults(null); setFile(null); setUnknownCols([]); };
@@ -214,6 +222,7 @@ export default function Import() {
   };
 
   const runUpload = async () => {
+    setConfirming(false);
     setBusy(true);
     setProgress(0);
     const all = [];
@@ -289,14 +298,15 @@ export default function Import() {
         <div className="card flush">
           <div className="card-head pad">
             <div>
-              <h3>Preview <span className="muted small">· click any cell to edit it</span></h3>
+              <h3>Review and edit before importing</h3>
+              <p className="muted small">Nothing is saved yet. Change any cell, remove rows with ×, then click the button to confirm.</p>
               <span className="small">
                 <span className="ok-text">{valid.length} ready</span>
                 {mode === 'stock' && valid.length > 0 && <span className="muted"> ({[['new', 'new'], ['update', 'to update'], ['skip', 'to skip']].filter(([k]) => counts[k]).map(([k, l]) => `${counts[k]} ${l}`).join(', ')})</span>}
                 {invalid > 0 && <> · <span className="err-text">{invalid} with errors (fix the cells or they will be skipped)</span></>}
               </span>
             </div>
-            <button className="btn btn-primary" disabled={busy || !valid.length} onClick={runUpload}>
+            <button className="btn btn-primary" disabled={busy || !valid.length} onClick={() => setConfirming(true)}>
               {busy ? `Uploading ${progress}/${valid.length}…` : cfg.button(valid.length)}
             </button>
           </div>
@@ -324,6 +334,33 @@ export default function Import() {
             ]}
           />
         </div>
+      )}
+
+      {confirming && (
+        <Modal title={mode === 'stock' ? 'Confirm stock import' : 'Confirm assignments'} onClose={() => setConfirming(false)}
+          footer={<>
+            <button className="btn btn-ghost" onClick={() => setConfirming(false)}>Back to editing</button>
+            <button className="btn btn-primary" onClick={runUpload}>Confirm {mode === 'stock' ? 'import' : 'assign'}</button>
+          </>}>
+          {mode === 'stock' ? (
+            <ul className="confirm-list">
+              {counts.new > 0 && <li><span className="tag new">New</span> <b>{counts.new}</b> item{counts.new === 1 ? '' : 's'} will be added to stock</li>}
+              {counts.update > 0 && <li><span className="tag update">Update existing</span> <b>{counts.update}</b> existing item{counts.update === 1 ? '' : 's'} will be updated</li>}
+              {counts.skip > 0 && <li><span className="tag skip">Skip (exists)</span> <b>{counts.skip}</b> already exist and will be left as they are</li>}
+              {invalid > 0 && <li className="err-text"><b>{invalid}</b> row{invalid === 1 ? '' : 's'} with errors will not be imported</li>}
+            </ul>
+          ) : (
+            <p><b>{valid.length}</b> item{valid.length === 1 ? '' : 's'} will be assigned{invalid > 0 && <>, <span className="err-text"><b>{invalid}</b> row{invalid === 1 ? '' : 's'} with errors will be skipped</span></>}.</p>
+          )}
+          {mode === 'stock' && valid.some((r) => r._changes?.length) && (
+            <>
+              <h4>Changes to existing items</h4>
+              <ul className="small confirm-changes">
+                {valid.filter((r) => r._changes?.length).slice(0, 50).map((r) => <li key={r._row}>Row {r._row}: {r._changes.join('; ')}</li>)}
+              </ul>
+            </>
+          )}
+        </Modal>
       )}
 
       {results && (

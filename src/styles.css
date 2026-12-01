@@ -334,11 +334,15 @@ textarea { resize: vertical; }
 @media (max-width: 640px) { .bulk-field { grid-template-columns: 1fr; } }
 
 /* Editable import preview */
-.cell-input { width: 100%; min-width: 90px; border: 1px solid transparent; background: transparent; padding: 3px 6px; border-radius: 6px; font: inherit; }
-.cell-input:hover { border-color: var(--line); }
+.cell-input { width: 100%; min-width: 100px; border: 1px solid var(--line-2, #cbd5e1); background: #fff; padding: 4px 7px; border-radius: 6px; font: inherit; }
+.cell-input:hover { border-color: #94a3b8; }
+.cell-input::placeholder { color: #94a3b8; font-style: italic; }
 .cell-input:focus { border-color: var(--accent); background: #fff; outline: none; }
 .tag { display: inline-block; border-radius: 99px; padding: 1px 8px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .tag.new { background: #dcfce7; color: #166534; }
 .tag.update { background: #dbeafe; color: #1e40af; }
 .tag.skip { background: #f1f5f9; color: #475569; }
 .radio-row { display: flex; gap: 16px; flex-wrap: wrap; }
+
+.confirm-list { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 8px; }
+.confirm-changes { max-height: 220px; overflow-y: auto; padding-left: 18px; }
