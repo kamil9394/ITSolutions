@@ -290,6 +290,7 @@ export function assetActions(asset) {
 const BULK_FIELDS = [
   { key: 'company_code', label: 'Company', type: 'company' },
   { key: 'category_id', label: 'Category', type: 'category', hint: 'Auto-generated asset IDs are renumbered for the new category' },
+  { key: 'status', label: 'Status', type: 'status' },
   { key: 'location_id', label: 'Location', type: 'location' },
   { key: 'brand', label: 'Brand' },
   { key: 'model', label: 'Model' },
@@ -316,6 +317,12 @@ export function BulkEditModal({ assets, onClose, onDone }) {
     if (!Object.keys(changes).length) return toast.error('Tick at least one field to change');
     if ('company_code' in changes && !changes.company_code) return toast.error('Choose a company');
     if ('category_id' in changes && !changes.category_id) return toast.error('Choose a category');
+    if ('status' in changes && !changes.status) return toast.error('Choose a status');
+    if (changes.status === 'assigned') {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test((val.employee_email || '').trim())) return toast.error('Enter the employee email to assign to');
+      changes.employee_email = val.employee_email.trim().toLowerCase();
+      changes.employee_name = (val.employee_name || '').trim();
+    }
     setBusy(true);
     try {
       const res = await rpc('bulk_update_assets', { p_ids: assets.map((a) => a.id), p_changes: changes });
@@ -337,6 +344,24 @@ export function BulkEditModal({ assets, onClose, onDone }) {
       case 'company': return <CompanySelect value={v} onChange={set(f.key)} required={false} allLabel="Select company…" />;
       case 'category': return <CategorySelect value={v} onChange={set(f.key)} allLabel="Select category…" />;
       case 'location': return <LocationSelect value={v} onChange={set(f.key)} allLabel="— None —" />;
+      case 'status': return (
+        <>
+          <select value={v} onChange={set(f.key)}>
+            <option value="">Select status…</option>
+            {Object.entries(STATUSES).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
+          </select>
+          {v === 'assigned' && (
+            <>
+              <input type="email" list="employee-emails" placeholder="Employee email *" value={val.employee_email || ''}
+                onChange={(e) => setVal((s) => ({ ...s, employee_email: e.target.value }))} />
+              <EmployeeEmailList />
+              <input placeholder="Employee name (optional)" value={val.employee_name || ''}
+                onChange={(e) => setVal((s) => ({ ...s, employee_name: e.target.value }))} />
+            </>
+          )}
+          {v && v !== 'assigned' && <span className="field-hint">Assigned assets are returned (unassigned) into this status</span>}
+        </>
+      );
       case 'textarea': return <textarea rows={2} value={v} onChange={set(f.key)} placeholder="Blank clears it" />;
       default: return <input type={f.type || 'text'} step={f.type === 'number' ? '0.01' : undefined} value={v} onChange={set(f.key)} placeholder="Blank clears it" />;
     }

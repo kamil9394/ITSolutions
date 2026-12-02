@@ -131,11 +131,12 @@ function writeTemplate(filename, sheet, header, sample, help) {
 /** Stock upload: five columns, any cell may be left blank. */
 export function downloadStockTemplate() {
   writeTemplate('stock_upload_template.xlsx', 'Stock',
-    ['company', 'category', 'brand', 'model', 'serial_number'],
+    ['company', 'category', 'brand', 'model', 'serial_number', 'status', 'employee_email', 'employee_name'],
     [
-      ['AS', 'Laptop', 'Dell', 'Latitude 5440', 'SN-ABC-1001'],
-      ['CL', 'Monitor', 'LG', '27UL500', ''],
-      ['', 'Mouse', 'Logitech', '', ''],
+      ['AS', 'Laptop', 'Dell', 'Latitude 5440', 'SN-ABC-1001', '', '', ''],
+      ['CL', 'Monitor', 'LG', '27UL500', '', 'Retired', '', ''],
+      ['SHARED', 'Laptop', 'HP', 'EliteBook 840', 'SN-HP-2002', 'Assigned', 'jane.doe@cl.com', 'Jane Doe'],
+      ['', 'Mouse', 'Logitech', '', '', 'In repair', '', ''],
     ],
     [
       ['company', 'AS, CL or SHARED. Blank uses the default company chosen on the upload page (new items only).'],
@@ -143,6 +144,8 @@ export function downloadStockTemplate() {
       ['brand', 'Optional'],
       ['model', 'Optional'],
       ['serial_number', 'Optional. Must not repeat within the same category.'],
+      ['status', 'Optional: Available, Assigned, In repair, Damaged, Lost or Retired. Blank: new items are Available, existing items keep their status.'],
+      ['employee_email / employee_name', 'Only for Assigned. The employee is created if new.'],
       ['asset_tag (optional)', 'Fill in to update a specific existing asset. Otherwise an item with the same serial number is updated.'],
       ['', 'Rows matching an existing asset (same asset ID or serial) update only the cells you filled in. Other rows are added to stock as available with an auto-generated asset ID. Assign items separately with the assignment upload.'],
     ]);

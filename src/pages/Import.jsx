@@ -11,12 +11,15 @@ import { supabase } from '../lib/supabase';
 import { readSpreadsheet, downloadStockTemplate, downloadAssignTemplate, exportCSV } from '../lib/export';
 import { fetchAll, rpc } from '../lib/data';
 import { isoDay } from '../lib/format';
+import { STATUSES } from '../lib/constants';
 
 const norm = (h) => String(h).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const headerMap = (aliases) => Object.fromEntries(Object.entries(aliases).flatMap(([k, list]) => list.map((a) => [a, k])));
 const toCell = (v) => (v instanceof Date ? isoDay(v) : v == null ? '' : String(v).trim());
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const lc = (v) => String(v || '').trim().toLowerCase();
+const normStatus = (v) => lc(v).replace(/[\s-]+/g, '_');
+const statusLabel = (v) => STATUSES[v]?.label || v;
 
 const findCategory = (categories, name) =>
   name && categories.find((c) => c.name.toLowerCase() === name.toLowerCase() || c.code === name.toUpperCase());
@@ -40,7 +43,7 @@ const MODES = {
     rpc: 'bulk_import_stock',
     template: downloadStockTemplate,
     needsExisting: true,
-    help: 'Columns: company, category, brand, model, serial_number. Any cell can be blank. Items that already exist (same asset ID or serial number) are updated with the cells you filled in; everything else is added to stock as available.',
+    help: 'Columns: company, category, brand, model, serial_number, status, employee_email. Any cell can be blank. Status can be Available, Assigned (needs employee_email), In repair, Damaged, Lost or Retired; blank keeps the current status (new items are Available). Items that already exist (same asset ID or serial number) are updated with the cells you filled in; everything else is added to stock.',
     aliases: {
       company: ['company', 'company_code', 'entity'],
       category: ['category', 'type', 'asset_type', 'item'],
@@ -50,14 +53,24 @@ const MODES = {
       asset_tag: ['asset_tag', 'asset_id', 'tag', 'asset_no', 'asset_number'],
       location: ['location', 'site', 'store'],
       notes: ['notes', 'note', 'comments', 'remarks'],
+      status: ['status', 'state'],
+      employee_email: ['employee_email', 'email', 'assigned_to_email', 'assigned_to'],
+      employee_name: ['employee_name', 'employee', 'assigned_to_name', 'name'],
     },
-    editable: ['category', 'company', 'brand', 'model', 'serial_number'],
+    editable: ['category', 'company', 'brand', 'model', 'serial_number', 'status', 'employee_email'],
     prepare(rows, { defaultCompany, companies, categories, existing, updateExisting }) {
       const seenTag = new Map();
       const seenSerial = new Map();
       return rows.map((raw) => {
         const r = { ...raw, _errors: [], _notes: [], _ph: {} };
         if (r.company && !companies.some((c) => c.code === r.company)) r._errors.push(`Company must be ${companies.map((c) => c.code).join(', ')}`);
+        r.status = normStatus(r.status);
+        r.employee_email = lc(r.employee_email);
+        if (r.status && !STATUSES[r.status]) r._errors.push(`Unknown status “${r.status}”`);
+        const status = r.status || (r.employee_email ? 'assigned' : '');
+        if (status === 'assigned' && !r.employee_email) r._errors.push('Assigned needs an employee email');
+        if (r.employee_email && !EMAIL.test(r.employee_email)) r._errors.push('Invalid employee email');
+        if (r.employee_email && status && status !== 'assigned') r._errors.push('Employee email is only for Assigned');
 
         const m = matchExisting(r, existing);
         if (m.error) r._errors.push(m.error);
@@ -72,19 +85,20 @@ const MODES = {
           r._target = m.asset?.asset_tag || `row ${repeat}`;
           if (repeat) r._notes.push(`Same item as row ${repeat}${updateExisting ? '; this row updates it' : '; skipped'}`);
           const a = m.asset || {};
-          r._ph = { company: a.company_code, category: a.category_name, brand: a.brand, model: a.model, serial_number: a.serial_number };
+          r._ph = { company: a.company_code, category: a.category_name, brand: a.brand, model: a.model, serial_number: a.serial_number, status: a.status, employee_email: a.employee_email };
           const cat = r.category && findCategory(categories, r.category);
           if (updateExisting && r.category && !cat) r._notes.push(`New category “${r.category}” will be created`);
           if (updateExisting && m.asset) {
-            const now = { category: cat?.name || r.category, company: r.company, brand: r.brand, model: r.model, serial_number: r.serial_number };
+            const now = { category: cat?.name || r.category, company: r.company, brand: r.brand, model: r.model, serial_number: r.serial_number, status, employee_email: r.employee_email };
+            const show = (k, v) => (k === 'status' ? statusLabel(v) : v) || '—';
             r._changes = Object.entries(now)
               .filter(([k, v]) => v && lc(v) !== lc(r._ph[k]))
-              .map(([k, v]) => `${LABELS[k]}: ${r._ph[k] || '—'} → ${v}`);
+              .map(([k, v]) => `${LABELS[k]}: ${show(k, r._ph[k])} → ${show(k, v)}`);
             r._notes.push(r._changes.length ? r._changes.join('; ') : 'No changes');
           }
         } else {
           r._action = 'new';
-          r._ph = { company: `${defaultCompany} (default)`, category: 'Other' };
+          r._ph = { company: `${defaultCompany} (default)`, category: 'Other', status: status || 'available' };
           if (r.category && !findCategory(categories, r.category)) r._notes.push(`New category “${r.category}” will be created`);
         }
         return r;
@@ -139,7 +153,7 @@ const MODES = {
 
 const LABELS = {
   company: 'Company', category: 'Category', brand: 'Brand', model: 'Model', serial_number: 'Serial', asset_tag: 'Asset ID',
-  employee_email: 'Employee email', employee_name: 'Employee name',
+  employee_email: 'Employee email', employee_name: 'Employee name', status: 'Status',
 };
 
 export default function Import() {
@@ -174,7 +188,7 @@ export default function Import() {
   const removeRow = (rowNo) => setRaw((list) => list.filter((r) => r._row !== rowNo));
 
   const loadExisting = async () => {
-    const list = await fetchAll(() => supabase.from('v_assets').select('id, asset_tag, serial_number, company_code, category_name, category_code, brand, model').order('id'));
+    const list = await fetchAll(() => supabase.from('v_assets').select('id, asset_tag, serial_number, company_code, category_name, category_code, brand, model, status, employee_email').order('id'));
     const byTag = new Map(list.map((a) => [a.asset_tag, a]));
     const bySerial = new Map();
     list.forEach((a) => a.serial_number && bySerial.set(lc(a.serial_number), [...(bySerial.get(lc(a.serial_number)) || []), a]));
@@ -321,10 +335,16 @@ export default function Import() {
               { key: '_summary', label: mode === 'stock' ? 'Action' : 'Item', get: (r) => r._action || r._pick, render: cfg.summary },
               ...cfg.editable.map((k) => ({
                 key: k, label: LABELS[k],
-                render: (r) => (
+                render: (r) => (k === 'status' && mode === 'stock' ? (
+                  <select className="cell-input" value={STATUSES[r.status] ? r.status : ''} aria-label={`Status, row ${r._row}`}
+                    onChange={(e) => editCell(r._row, k, e.target.value)}>
+                    <option value="">{r._action === 'new' ? 'Available' : `Keep (${statusLabel(r._ph.status) || '—'})`}</option>
+                    {Object.entries(STATUSES).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}
+                  </select>
+                ) : (
                   <input className="cell-input" value={r[k]} placeholder={r._ph[k] || ''} aria-label={`${LABELS[k]}, row ${r._row}`}
                     onChange={(e) => editCell(r._row, k, e.target.value)} />
-                ),
+                )),
               })),
               {
                 key: '_errors', label: 'Notes', get: (r) => [...r._errors, ...r._notes].join('; '),
