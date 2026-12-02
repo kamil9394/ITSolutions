@@ -171,10 +171,12 @@ export default function Import() {
   const [progress, setProgress] = useState(0);
   const [results, setResults] = useState(null);
   const [confirming, setConfirming] = useState(false);
+  const [picked, setPicked] = useState(() => new Set()); // preview rows ticked for bulk changes
+  const [bulk, setBulk] = useState({ field: 'status', value: '', email: '' });
   const cfg = MODES[mode];
 
-  const reset = () => { setRaw([]); setResults(null); setFile(null); setUnknownCols([]); };
-  const switchMode = (m) => { if (!busy) { setMode(m); reset(); } };
+  const reset = () => { setRaw([]); setResults(null); setFile(null); setUnknownCols([]); setPicked(new Set()); };
+  const switchMode = (m) => { if (!busy) { setMode(m); reset(); setBulk({ field: m === 'stock' ? 'status' : 'company', value: '', email: '' }); } };
 
   const rows = useMemo(
     () => cfg.prepare(raw, { defaultCompany, companies, categories, existing, updateExisting }),
@@ -185,7 +187,33 @@ export default function Import() {
   const counts = mode === 'stock' ? valid.reduce((m, r) => ({ ...m, [r._action]: (m[r._action] || 0) + 1 }), {}) : {};
 
   const editCell = (rowNo, key, value) => setRaw((list) => list.map((r) => (r._row === rowNo ? { ...r, [key]: key === 'company' ? value.toUpperCase() : value } : r)));
-  const removeRow = (rowNo) => setRaw((list) => list.filter((r) => r._row !== rowNo));
+  const removeRow = (rowNo) => {
+    setRaw((list) => list.filter((r) => r._row !== rowNo));
+    setPicked((p) => { const n = new Set(p); n.delete(rowNo); return n; });
+  };
+
+  // Bulk changes to ticked preview rows
+  const bulkFields = mode === 'stock' ? ['status', 'category', 'company', 'brand', 'model'] : ['company', 'category'];
+  const bulkField = bulkFields.includes(bulk.field) ? bulk.field : bulkFields[0];
+  const togglePick = (rowNo) => setPicked((p) => { const n = new Set(p); if (n.has(rowNo)) n.delete(rowNo); else n.add(rowNo); return n; });
+  const allPicked = raw.length > 0 && raw.every((r) => picked.has(r._row));
+  const pickAll = () => setPicked(allPicked ? new Set() : new Set(raw.map((r) => r._row)));
+  const pickErrors = () => setPicked(new Set(rows.filter((r) => r._errors.length).map((r) => r._row)));
+  const applyBulk = () => {
+    const value = bulkField === 'company' ? bulk.value.toUpperCase() : bulk.value;
+    if (bulkField === 'status' && value === 'assigned' && !EMAIL.test(bulk.email.trim())) return toast.error('Enter the employee email to assign to');
+    setRaw((list) => list.map((r) => {
+      if (!picked.has(r._row)) return r;
+      const next = { ...r, [bulkField]: value };
+      if (bulkField === 'status') next.employee_email = value === 'assigned' ? bulk.email.trim().toLowerCase() : '';
+      return next;
+    }));
+    toast.success(`${LABELS[bulkField]} set on ${picked.size} row${picked.size === 1 ? '' : 's'}`);
+  };
+  const removePicked = () => {
+    setRaw((list) => list.filter((r) => !picked.has(r._row)));
+    setPicked(new Set());
+  };
 
   const loadExisting = async () => {
     const list = await fetchAll(() => supabase.from('v_assets').select('id, asset_tag, serial_number, company_code, category_name, category_code, brand, model, status, employee_email').order('id'));
@@ -324,12 +352,54 @@ export default function Import() {
               {busy ? `Uploading ${progress}/${valid.length}…` : cfg.button(valid.length)}
             </button>
           </div>
+          {picked.size > 0 && (
+            <div className="bulk-bar pad-x">
+              <b>{picked.size} row{picked.size === 1 ? '' : 's'} selected</b>
+              <span className="muted">Set</span>
+              <select value={bulkField} onChange={(e) => setBulk({ field: e.target.value, value: '', email: '' })} aria-label="Field to set">
+                {bulkFields.map((k) => <option key={k} value={k}>{LABELS[k]}</option>)}
+              </select>
+              <span className="muted">to</span>
+              {bulkField === 'status' ? (
+                <select value={bulk.value} onChange={(e) => setBulk({ ...bulk, value: e.target.value })} aria-label="Status">
+                  <option value="">Blank (keep current / Available)</option>
+                  {Object.entries(STATUSES).map(([k, st]) => <option key={k} value={k}>{st.label}</option>)}
+                </select>
+              ) : bulkField === 'company' ? (
+                <select value={bulk.value} onChange={(e) => setBulk({ ...bulk, value: e.target.value })} aria-label="Company">
+                  <option value="">Blank</option>
+                  {companies.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+              ) : (
+                <>
+                  <input className="bulk-input" list={bulkField === 'category' ? 'import-categories' : undefined} value={bulk.value}
+                    placeholder={`${LABELS[bulkField]} (blank clears)`} onChange={(e) => setBulk({ ...bulk, value: e.target.value })} aria-label={LABELS[bulkField]} />
+                  <datalist id="import-categories">{categories.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+                </>
+              )}
+              {bulkField === 'status' && bulk.value === 'assigned' && (
+                <input className="bulk-input" type="email" placeholder="Employee email *" value={bulk.email} onChange={(e) => setBulk({ ...bulk, email: e.target.value })} aria-label="Employee email" />
+              )}
+              <button className="btn btn-xs btn-primary" onClick={applyBulk}>Apply</button>
+              <span className="spacer" />
+              <button className="btn btn-xs btn-ghost danger-text" onClick={removePicked}>Remove rows</button>
+              <button className="icon-btn" title="Clear selection" aria-label="Clear selection" onClick={() => setPicked(new Set())}><X size={16} /></button>
+            </div>
+          )}
+          {picked.size === 0 && invalid > 0 && (
+            <div className="pad-x small"><button className="btn btn-xs btn-ghost" onClick={pickErrors}>Select the {invalid} row{invalid === 1 ? '' : 's'} with errors</button></div>
+          )}
           <DataTable
             dense
             maxRows={500}
             rowKey="_row"
             rows={rows}
             columns={[
+              {
+                key: '_sel', sortable: false,
+                label: <input type="checkbox" aria-label="Select all rows" checked={allPicked} onChange={pickAll} />,
+                render: (r) => <input type="checkbox" aria-label={`Select row ${r._row}`} checked={picked.has(r._row)} onChange={() => togglePick(r._row)} />,
+              },
               { key: '_row', label: 'Row' },
               { key: '_ok', label: '', get: (r) => r._errors.length, render: (r) => (r._errors.length ? <XCircle size={16} className="err-text" /> : <CheckCircle2 size={16} className="ok-text" />) },
               { key: '_summary', label: mode === 'stock' ? 'Action' : 'Item', get: (r) => r._action || r._pick, render: cfg.summary },

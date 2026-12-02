@@ -65,6 +65,9 @@ export function AssetFormModal({ asset, onClose, onDone, defaultCompany }) {
     warranty_end: asset?.warranty_end ?? '',
     notes: asset?.notes ?? '',
     quantity: 1,
+    status: 'available',
+    emp_email: '',
+    emp_name: '',
   }));
   const [busy, run] = useBusy();
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v?.target ? v.target.value : v }));
@@ -89,16 +92,25 @@ export function AssetFormModal({ asset, onClose, onDone, defaultCompany }) {
       await run(() => unwrap(supabase.from('assets').update(payload).eq('id', asset.id)), 'Asset updated');
     } else {
       const qty = serialRequired || payload.asset_tag || payload.serial_number ? 1 : Math.max(1, Math.min(500, Number(f.quantity) || 1));
+      if (f.status === 'assigned' && !EMAIL_RE.test(f.emp_email.trim())) return;
       const rows = Array.from({ length: qty }, () => ({ ...payload, company_code: f.company_code, location_id: f.location_id || null }));
-      await run(() => unwrap(supabase.from('assets').insert(rows)), qty > 1 ? `${qty} assets added to stock` : 'Asset added to stock');
+      const label = f.status === 'available' ? '' : ` as ${STATUSES[f.status].label.toLowerCase()}`;
+      await run(async () => {
+        const created = await unwrap(supabase.from('assets').insert(rows).select('id'));
+        if (f.status !== 'available') {
+          for (const c of created) {
+            await rpc('change_asset_status', { p_asset_id: c.id, p_status: f.status, p_email: f.emp_email || null, p_full_name: f.emp_name || null, p_notes: 'Set when added' });
+          }
+        }
+      }, qty > 1 ? `${qty} assets added${label}` : `Asset added${label}`);
     }
     onDone?.();
     onClose();
   };
 
   return (
-    <Modal title={editing ? `Edit ${asset.asset_tag}` : 'Add asset to stock'} onClose={onClose} wide
-      footer={<Footer onClose={onClose} busy={busy} label={editing ? 'Save changes' : 'Add to stock'} form="asset-form" />}>
+    <Modal title={editing ? `Edit ${asset.asset_tag}` : 'Add asset'} onClose={onClose} wide
+      footer={<Footer onClose={onClose} busy={busy} label={editing ? 'Save changes' : 'Add asset'} form="asset-form" />}>
       <form id="asset-form" className="grid-form" onSubmit={submit}>
         <Field label="Company">
           <CompanySelect value={f.company_code} onChange={set('company_code')} required disabled={editing} />
@@ -116,6 +128,11 @@ export function AssetFormModal({ asset, onClose, onDone, defaultCompany }) {
         <Field label="Model"><input value={f.model} onChange={set('model')} /></Field>
         {!editing && (
           <Field label="Location"><LocationSelect value={f.location_id} onChange={set('location_id')} allLabel="— None —" /></Field>
+        )}
+        {!editing && (
+          <Field label="Status">
+            <StatusPicker value={f.status} onChange={set('status')} email={f.emp_email} onEmail={set('emp_email')} name={f.emp_name} onName={set('emp_name')} />
+          </Field>
         )}
         {!editing && !serialRequired && (
           <Field label="Quantity" hint="Accessories without serials can be added in bulk">
@@ -231,15 +248,36 @@ export function TransferModal({ asset, onClose, onDone }) {
   );
 }
 
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** Status dropdown with all statuses; Assigned also asks for the employee. */
+export function StatusPicker({ value, onChange, email, onEmail, name, onName, exclude, placeholder }) {
+  return (
+    <>
+      <select value={value} onChange={(e) => onChange(e.target.value)} required>
+        {placeholder && <option value="">{placeholder}</option>}
+        {Object.entries(STATUSES).filter(([k]) => k !== exclude).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
+      </select>
+      {value === 'assigned' && (
+        <>
+          <input type="email" list="employee-emails" required placeholder="Employee email *" value={email} onChange={(e) => onEmail(e.target.value)} />
+          <EmployeeEmailList />
+          <input placeholder="Employee name (optional)" value={name} onChange={(e) => onName(e.target.value)} />
+        </>
+      )}
+    </>
+  );
+}
+
 export function StatusModal({ asset, onClose, onDone }) {
-  const options = (asset.status === 'assigned' ? ['damaged', 'lost'] : ['available', 'in_repair', 'damaged', 'lost', 'retired'])
-    .filter((s) => s !== asset.status);
-  const [f, setF] = useState({ status: options[0], notes: '' });
+  const exclude = asset.status === 'assigned' ? null : asset.status;
+  const [f, setF] = useState({ status: '', email: '', name: '', notes: '' });
   const [busy, run] = useBusy();
   const submit = async (e) => {
     e.preventDefault();
-    await run(() => rpc('set_asset_status', { p_asset_id: asset.id, p_status: f.status, p_notes: f.notes || null }),
-      `${asset.asset_tag} marked ${STATUSES[f.status].label.toLowerCase()}`);
+    await run(() => rpc('change_asset_status', {
+      p_asset_id: asset.id, p_status: f.status, p_email: f.email || null, p_full_name: f.name || null, p_notes: f.notes || null,
+    }), f.status === 'assigned' ? `${asset.asset_tag} assigned to ${f.email}` : `${asset.asset_tag} marked ${STATUSES[f.status].label.toLowerCase()}`);
     onDone?.();
     onClose();
   };
@@ -247,13 +285,13 @@ export function StatusModal({ asset, onClose, onDone }) {
     <Modal title={`Change status — ${asset.asset_tag}`} onClose={onClose}
       footer={<Footer onClose={onClose} busy={busy} label="Update status" form="status-form" danger={['lost', 'retired'].includes(f.status)} />}>
       <form id="status-form" className="grid-form one" onSubmit={submit}>
-        {asset.status === 'assigned' && (
-          <p className="callout">This asset is assigned to {asset.employee_email}. Marking it damaged or lost will unassign it. To take it back in good condition, use <b>Return</b> instead.</p>
+        <p className="muted small">Current status: <b>{STATUSES[asset.status]?.label}</b>{asset.status === 'assigned' && <> to {asset.employee_name || asset.employee_email}</>}</p>
+        {asset.status === 'assigned' && f.status && f.status !== 'assigned' && (
+          <p className="callout">This asset will be taken back from {asset.employee_email} and marked {STATUSES[f.status].label.toLowerCase()}.</p>
         )}
         <Field label="New status">
-          <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
-            {options.map((s) => <option key={s} value={s}>{STATUSES[s].label}</option>)}
-          </select>
+          <StatusPicker value={f.status} onChange={(v) => setF({ ...f, status: v })} exclude={exclude} placeholder="Select status…"
+            email={f.email} onEmail={(v) => setF({ ...f, email: v })} name={f.name} onName={(v) => setF({ ...f, name: v })} />
         </Field>
         <Field label="Reason / notes"><textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       </form>

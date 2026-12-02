@@ -118,7 +118,7 @@ export default function Assets() {
       key: '_actions', label: '', sortable: false,
       render: (r) => (
         <div className="row-actions" onClick={(e) => e.stopPropagation()}>
-          {assetActions(r).filter((a) => ['assign', 'return'].includes(a.type)).map((a) => (
+          {assetActions(r).filter((a) => ['assign', 'return', 'status'].includes(a.type)).map((a) => (
             <button key={a.type} className="btn btn-xs" onClick={() => setAction({ type: a.type, asset: r })}>{a.label}</button>
           ))}
         </div>

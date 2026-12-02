@@ -346,3 +346,5 @@ textarea { resize: vertical; }
 
 .confirm-list { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 8px; }
 .confirm-changes { max-height: 220px; overflow-y: auto; padding-left: 18px; }
+.pad-x { margin: 0 14px 10px; }
+.bulk-input { min-width: 180px; }
